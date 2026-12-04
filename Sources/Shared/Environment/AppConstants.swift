@@ -321,7 +321,8 @@ public enum AppConstants {
         let groupDir = fileManager.containerURL(forSecurityApplicationGroupIdentifier: AppConstants.AppGroupID)
 
         guard let groupDir else {
-            Current.Log.error("Unable to get app group container URL; falling back to temporary directory")
+            // The logger uses this container while Current is still initializing.
+            NSLog("Unable to get app group container URL; falling back to temporary directory")
             return URL(fileURLWithPath: NSTemporaryDirectory())
         }
 
