@@ -25,18 +25,19 @@ jobs:
           set -euo pipefail
           ls -d /Applications/Xcode*.app
           # Inspect version without piping xcodebuild into head (avoids SIGPIPE/exit 134).
-          # Prefer the compatible Xcode supplied by the runner image.
+          # The vertical bar trait observer requires the iOS 27.1 SDK or later.
           for app in /Applications/Xcode*.app; do
             version_output=$("$app/Contents/Developer/usr/bin/xcodebuild" -version 2>&1) || continue
             version="${version_output%%$'\n'*}"
             echo "Detected $app: $version"
-            if [[ "$version" =~ ^Xcode[[:space:]]+(27|28|29)\. ]]; then
+            if [[ "$version" =~ ^Xcode[[:space:]]+([0-9]+)\.([0-9]+) ]] &&
+              (( BASH_REMATCH[1] > 27 || (BASH_REMATCH[1] == 27 && BASH_REMATCH[2] >= 1) )); then
               echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
               echo "Selected $app"
               exit 0
             fi
           done
-          echo "::error::This source requires Xcode 27 or later. No compatible Xcode found."
+          echo "::error::This source requires Xcode 27.1 or later. No compatible Xcode found."
           exit 1
       - uses: ruby/setup-ruby@v1
         with:
