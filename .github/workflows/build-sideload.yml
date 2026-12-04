@@ -65,6 +65,11 @@ jobs:
               end
             end
           end
+          # Remove synchronized-folder exceptions before their target references disappear.
+          project.objects.dup.each do |object|
+            next unless object.isa == 'PBXFileSystemSynchronizedBuildFileExceptionSet'
+            object.remove_from_project if excluded.include?(object.target)
+          end
           excluded.each do |target|
             puts "Removing #{target.name}"
             target.remove_from_project
