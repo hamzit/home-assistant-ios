@@ -27,12 +27,13 @@ def pack(staging, ipa):
             archive.write(path, path.relative_to(staging).as_posix())
 
 
-def validate_macho(binary):
+def validate_macho(binary, *, dylib=False):
     require(len(binary) >= 32, "Truncated Mach-O header")
     magic, cpu, _, kind, count, size, _, _ = struct.unpack_from("<8I", binary)
-    # MH_MAGIC_64, CPU_TYPE_ARM64, MH_EXECUTE
-    require((magic, cpu, kind) == (0xFEEDFACF, 0x0100000C, 2),
-            "Expected a thin ARM64 Mach-O executable")
+    # MH_MAGIC_64, CPU_TYPE_ARM64, MH_DYLIB or MH_EXECUTE
+    expected_kind = 6 if dylib else 2
+    require((magic, cpu, kind) == (0xFEEDFACF, 0x0100000C, expected_kind),
+            f"Expected a thin ARM64 Mach-O {'dylib' if dylib else 'executable'}")
 
     offset = 32
     end = offset + size
@@ -70,8 +71,9 @@ def validate_macho(binary):
 
     require(offset == end, "Mach-O load command size mismatch")
     require(platforms == {2}, "Mach-O must target iOS devices (PLATFORM_IOS)")
-    require(entry_point is not None and end <= entry_point < text_end,
-            "Mach-O entry point is outside the executable __TEXT segment")
+    if not dylib:
+        require(entry_point is not None and end <= entry_point < text_end,
+                "Mach-O entry point is outside the executable __TEXT segment")
 
 
 def validate(ipa):
@@ -134,6 +136,15 @@ def validate(ipa):
                 f"bundle_main_missing: exact ZIP path {executable_path!r} from CFBundleExecutable")
         require((member.external_attr >> 16) & 0o111, f"Missing execute bit on {executable_path!r}")
         validate_macho(archive.read(member))
+        shared_path = f"{app}/Frameworks/Shared.framework/Shared"
+        shared = entries.get(shared_path)
+        require(shared is not None and not shared.is_dir(), f"Missing {shared_path}")
+        require((shared.external_attr >> 16) & 0o111, f"Missing execute bit on {shared_path!r}")
+        try:
+            validate_macho(archive.read(shared), dylib=True)
+        except ValueError as error:
+            raise ValueError(f"{shared_path}: {error}") from error
+
         print(f"Validated {ipa}: {identifier}, executable {executable_path!r}, unencrypted ARM64 iOS")
 
 

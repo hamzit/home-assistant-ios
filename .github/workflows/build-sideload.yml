@@ -63,6 +63,7 @@ jobs:
           excluded = project.targets.select { |t| ['WatchApp', 'Shared-watchOS'].include?(t.name) || t.name.start_with?('Extensions-') }
           abort 'Expected watchOS targets not found' unless ['WatchApp', 'Shared-watchOS'].all? { |name| excluded.any? { |t| t.name == name } }
           products = excluded.map(&:product_reference).compact
+          product_ids = products.map(&:uuid)
           project.targets.each do |target|
             target.dependencies.dup.each do |dep|
               dep.remove_from_project if excluded.include?(dep.target)
@@ -70,7 +71,7 @@ jobs:
             target.build_phases.each do |phase|
               next unless phase.respond_to?(:files)
               phase.files.dup.each do |file|
-                file.remove_from_project if products.include?(file.file_ref)
+                file.remove_from_project if product_ids.include?(file.file_ref&.uuid)
               end
             end
           end
@@ -83,7 +84,14 @@ jobs:
             puts "Removing #{target.name}"
             target.remove_from_project
           end
-          products.each(&:remove_from_project)
+          products.each do |product|
+            # Xcodeproj compares file references by attributes. Both platforms
+            # produce Shared.framework, so remove the group entry by UUID.
+            children = project.products_group.children
+            index = children.index { |child| child.uuid == product.uuid }
+            children.delete_at(index) if index
+            product.remove_from_project
+          end
           app = project.targets.find { |target| target.name == 'App' }
           debug = app.build_configurations.find { |config| config.name == 'Debug' }
           # Xcode derives the app directory, display name, and executable from this.
@@ -96,6 +104,15 @@ jobs:
             '-Xcc', '-fmodule-map-file="$(SRCROOT)/build/SourcePackages/checkouts/GRDB.swift/Sources/GRDBSQLite/module.modulemap"',
           ]
           project.save
+
+          project = Xcodeproj::Project.open('HomeAssistant.xcodeproj')
+          abort 'Excluded targets remain in the iPhone project' if project.targets.any? { |t| excluded.map(&:uuid).include?(t.uuid) }
+          app = project.targets.find { |target| target.name == 'App' }
+          shared = project.targets.find { |target| target.name == 'Shared-iOS' }&.product_reference
+          abort 'Missing Shared-iOS product reference' unless shared && project.products_group.children.uuids.include?(shared.uuid)
+          embed = app.copy_files_build_phases.find { |phase| phase.name == 'Embed Frameworks' && phase.dst_subfolder_spec == '10' }
+          abort 'App must link Shared-iOS' unless app.frameworks_build_phase.files.any? { |file| file.file_ref&.uuid == shared.uuid }
+          abort 'App must embed Shared-iOS' unless embed&.files&.any? { |file| file.file_ref&.uuid == shared.uuid }
           RUBY
       - name: Build unsigned application
         run: |
