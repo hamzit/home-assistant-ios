@@ -17,10 +17,15 @@ jobs:
         run: |
           set -euo pipefail
           ls -d /Applications/Xcode*.app
+          # Inspect version without piping xcodebuild into head (avoids SIGPIPE/exit 134).
+          # Prefer the compatible Xcode supplied by the runner image.
           for app in /Applications/Xcode*.app; do
-            version=$("$app/Contents/Developer/usr/bin/xcodebuild" -version | head -1)
-            if [[ "$version" =~ ^Xcode\ (27|28|29)\. ]]; then
+            version_output=$("$app/Contents/Developer/usr/bin/xcodebuild" -version 2>&1) || continue
+            version="${version_output%%$'\n'*}"
+            echo "Detected $app: $version"
+            if [[ "$version" =~ ^Xcode[[:space:]]+(27|28|29)\. ]]; then
               echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
+              echo "Selected $app"
               exit 0
             fi
           done
