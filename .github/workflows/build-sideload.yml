@@ -47,6 +47,31 @@ jobs:
         run: |
           test -n "$CUSTOM_TEAM" || { echo "::error::Set repository variable APPLE_TEAM_ID"; exit 1; }
           printf 'DEVELOPMENT_TEAM = %s\nBUNDLE_ID_PREFIX = xyz.hamzit\n' "$CUSTOM_TEAM" > Configuration/HomeAssistant.overrides.xcconfig
+      - name: Prepare iPhone-only Xcode project
+        run: |
+          bundle exec ruby -rxcodeproj <<'RUBY'
+          project = Xcodeproj::Project.open('HomeAssistant.xcodeproj')
+          excluded = project.targets.select { |t| ['WatchApp', 'Shared-watchOS', 'Extensions-WatchWidgets'].include?(t.name) }
+          abort 'Expected watchOS targets not found' unless excluded.size == 3
+          products = excluded.map(&:product_reference).compact
+          project.targets.each do |target|
+            target.dependencies.dup.each do |dep|
+              dep.remove_from_project if excluded.include?(dep.target)
+            end
+            target.build_phases.each do |phase|
+              next unless phase.respond_to?(:files)
+              phase.files.dup.each do |file|
+                file.remove_from_project if products.include?(file.file_ref)
+              end
+            end
+          end
+          excluded.each do |target|
+            puts "Removing #{target.name}"
+            target.remove_from_project
+          end
+          products.each(&:remove_from_project)
+          project.save
+          RUBY
       - name: Build unsigned application
         run: |
           set -o pipefail
