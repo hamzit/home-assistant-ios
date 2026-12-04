@@ -50,7 +50,7 @@ jobs:
       - name: Build unsigned application
         run: |
           set -o pipefail
-          xcodebuild -project HomeAssistant.xcodeproj -scheme App-Debug -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf-with-dsym build 2>&1 | tee build.log
+          xcodebuild -project HomeAssistant.xcodeproj -scheme App-Debug -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf-with-dsym build 2>&1 | tee build.log
       - name: Package IPA
         run: |
           set -euo pipefail
