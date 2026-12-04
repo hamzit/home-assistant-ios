@@ -1,0 +1,65 @@
+name: Build Sideload IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select compatible Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app
+          for app in /Applications/Xcode*.app; do
+            version=$("$app/Contents/Developer/usr/bin/xcodebuild" -version | head -1)
+            if [[ "$version" =~ ^Xcode\ (27|28|29)\. ]]; then
+              echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "::error::This source requires Xcode 27 or later. No compatible Xcode found."
+          exit 1
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      - name: Configure custom identity
+        env:
+          CUSTOM_TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          test -n "$CUSTOM_TEAM" || { echo "::error::Set repository variable APPLE_TEAM_ID"; exit 1; }
+          printf 'DEVELOPMENT_TEAM = %s\nBUNDLE_ID_PREFIX = xyz.hamzit\n' "$CUSTOM_TEAM" > Configuration/HomeAssistant.overrides.xcconfig
+      - name: Build unsigned application
+        run: |
+          set -o pipefail
+          xcodebuild -project HomeAssistant.xcodeproj -scheme App-Debug -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf-with-dsym build 2>&1 | tee build.log
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Debug-iphoneos/Home Assistant.app"
+          test -d "$APP"
+          mkdir -p output/Payload
+          ditto "$APP" "output/Payload/Home Assistant.app"
+          rm -rf "output/Payload/Home Assistant.app/Watch" "output/Payload/Home Assistant.app/PlugIns"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "output/Payload/Home Assistant.app/Info.plist"
+          cd output
+          zip -qry HomeAssistant-Custom.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HomeAssistant-Custom
+          path: output/HomeAssistant-Custom.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Build-diagnostics
+          path: |
+            build.log
+            build/Build/Products/Debug-iphoneos/*.dSYM
+          if-no-files-found: ignore
