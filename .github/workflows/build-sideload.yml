@@ -51,8 +51,8 @@ jobs:
         run: |
           bundle exec ruby -rxcodeproj <<'RUBY'
           project = Xcodeproj::Project.open('HomeAssistant.xcodeproj')
-          excluded = project.targets.select { |t| ['WatchApp', 'Shared-watchOS', 'Extensions-WatchWidgets'].include?(t.name) }
-          abort 'Expected watchOS targets not found' unless excluded.size == 3
+          excluded = project.targets.select { |t| ['WatchApp', 'Shared-watchOS'].include?(t.name) || t.name.start_with?('Extensions-') }
+          abort 'Expected watchOS targets not found' unless ['WatchApp', 'Shared-watchOS'].all? { |name| excluded.any? { |t| t.name == name } }
           products = excluded.map(&:product_reference).compact
           project.targets.each do |target|
             target.dependencies.dup.each do |dep|
