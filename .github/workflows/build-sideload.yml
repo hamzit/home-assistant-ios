@@ -82,6 +82,15 @@ jobs:
             target.remove_from_project
           end
           products.each(&:remove_from_project)
+          # App imports these modules through Shared. Its explicit dependency scan
+          # needs the Clang module maps that Xcode passes to Shared-iOS.
+          app = project.targets.find { |target| target.name == 'App' }
+          debug = app.build_configurations.find { |config| config.name == 'Debug' }
+          debug.build_settings['OTHER_SWIFT_FLAGS'] = [
+            '$(inherited)',
+            '-Xcc', '-fmodule-map-file="$(OBJROOT)/GeneratedModuleMaps-$(PLATFORM_NAME)/ObjcExceptionBridging.modulemap"',
+            '-Xcc', '-fmodule-map-file="$(SRCROOT)/build/SourcePackages/checkouts/GRDB.swift/Sources/GRDBSQLite/module.modulemap"',
+          ]
           project.save
           RUBY
       - name: Build unsigned application
@@ -91,7 +100,7 @@ jobs:
       - name: Package IPA
         run: |
           set -euo pipefail
-          APP="build/Build/Products/Debug-iphoneos/Home Assistant.app"
+          APP="build/Build/Products/Debug-iphoneos/Home Assistant Δ.app"
           test -d "$APP"
           mkdir -p output/Payload
           ditto "$APP" "output/Payload/Home Assistant.app"
