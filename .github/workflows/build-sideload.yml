@@ -2,6 +2,13 @@ name: Build Sideload IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-sideload.yml'
+      - 'HomeAssistant.xcodeproj/**'
+      - 'Configuration/**'
+      - 'Sources/**'
 
 permissions:
   contents: read
