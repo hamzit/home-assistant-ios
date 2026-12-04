@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/build-sideload.yml'
+      - 'Tools/sideload_ipa.py'
       - 'HomeAssistant.xcodeproj/**'
       - 'Configuration/**'
       - 'Sources/**'
@@ -83,10 +84,12 @@ jobs:
             target.remove_from_project
           end
           products.each(&:remove_from_project)
-          # App imports these modules through Shared. Its explicit dependency scan
-          # needs the Clang module maps that Xcode passes to Shared-iOS.
           app = project.targets.find { |target| target.name == 'App' }
           debug = app.build_configurations.find { |config| config.name == 'Debug' }
+          # Xcode derives the app directory, display name, and executable from this.
+          debug.build_settings['PRODUCT_NAME'] = 'Home Assistant H'
+          # App imports these modules through Shared. Its explicit dependency scan
+          # needs the Clang module maps that Xcode passes to Shared-iOS.
           debug.build_settings['OTHER_SWIFT_FLAGS'] = [
             '$(inherited)',
             '-Xcc', '-fmodule-map-file="$(OBJROOT)/GeneratedModuleMaps-$(PLATFORM_NAME)/ObjcExceptionBridging.modulemap"',
@@ -101,14 +104,17 @@ jobs:
       - name: Package IPA
         run: |
           set -euo pipefail
-          APP="build/Build/Products/Debug-iphoneos/Home Assistant Δ.app"
+          APP="build/Build/Products/Debug-iphoneos/Home Assistant H.app"
           test -d "$APP"
-          mkdir -p output/Payload
-          ditto "$APP" "output/Payload/Home Assistant.app"
-          rm -rf "output/Payload/Home Assistant.app/Watch" "output/Payload/Home Assistant.app/PlugIns"
-          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "output/Payload/Home Assistant.app/Info.plist"
-          cd output
-          zip -qry HomeAssistant-Custom.ipa Payload
+          STAGING=$(mktemp -d)
+          trap 'rm -rf "$STAGING"' EXIT
+          mkdir -p output "$STAGING/Payload"
+          BUNDLE="$STAGING/Payload/${APP##*/}"
+          ditto "$APP" "$BUNDLE"
+          rm -rf "$BUNDLE/Watch" "$BUNDLE/PlugIns"
+          python3 Tools/sideload_ipa.py pack "$STAGING" output/HomeAssistant-Custom.ipa
+      - name: Validate IPA before upload
+        run: python3 Tools/sideload_ipa.py validate output/HomeAssistant-Custom.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: HomeAssistant-Custom
